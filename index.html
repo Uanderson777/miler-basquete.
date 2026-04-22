@@ -1,0 +1,209 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>MILER BASQUETE SHOW DELUXE</title>
+    <style>
+        body { margin: 0; overflow: hidden; background: #000; font-family: "Arial Black", sans-serif; touch-action: none; }
+        canvas { display: block; background: radial-gradient(circle, #001f3f 0%, #000 100%); }
+        #hud { position: absolute; top: 0; width: 100%; pointer-events: none; text-align: center; color: #fff; padding-top: 10px; z-index: 10; }
+        .titulo { color: #ffea00; font-size: 22px; text-shadow: 0 0 15px #ffea00; margin: 0; }
+        .relogio { font-size: 28px; color: #00ff00; text-shadow: 0 0 10px #00ff00; font-family: monospace; }
+        .cronometro { font-size: 24px; color: #ff0000; text-shadow: 0 0 10px #ff0000; }
+        .placar-led { display: flex; justify-content: center; gap: 15px; margin-top: 5px; }
+        .caixa-led { background: #111; border: 3px solid #444; padding: 10px; border-radius: 10px; min-width: 110px; }
+        .numero-led { font-family: monospace; font-size: 50px; color: #ff0000; text-shadow: 0 0 20px #ff0000; font-weight: bold; }
+        #win-screen { 
+            position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
+            background: rgba(0,0,0,0.95); border: 5px solid gold; padding: 30px;
+            text-align: center; display: none; z-index: 100; border-radius: 20px;
+            box-shadow: 0 0 60px gold; color: white; width: 85%;
+        }
+        .btn-play { 
+            background: #ffea00; color: #000; border: none; padding: 15px 30px; 
+            font-size: 22px; font-weight: bold; border-radius: 12px; cursor: pointer; margin-top: 20px;
+            box-shadow: 0 0 20px #ffea00;
+        }
+    </style>
+</head>
+<body>
+
+<div id="hud">
+    <p class="titulo">MILER BASQUETE SHOW</p>
+    <div id="hora" class="relogio">00:00:00</div>
+    <div id="tempo" class="cronometro">CARREGANDO...</div>
+    <div class="placar-led">
+        <div class="caixa-led">
+            <span style="font-size:12px; color:#ddd; display:block;">MACACU</span>
+            <span id="p1" class="numero-led">00</span>
+        </div>
+        <div class="caixa-led">
+            <span style="font-size:12px; color:#ddd; display:block;">FRIBURGO</span>
+            <span id="p2" class="numero-led">00</span>
+        </div>
+    </div>
+</div>
+
+<div id="win-screen">
+    <h1 style="color: gold; font-size: 45px; margin: 0; text-shadow: 0 0 20px gold;">WINNER!</h1>
+    <h2 id="winner-text" style="font-size: 32px; color: #fff; margin: 20px 0;">-</h2>
+    <p style="font-size: 18px; color: #00ff00;">PLACAR FINALIZADO</p>
+    <button class="btn-play" onclick="location.reload()">JOGAR NOVAMENTE</button>
+</div>
+
+<canvas id="gameCanvas"></canvas>
+
+<script>
+const canvas = document.getElementById("gameCanvas");
+const ctx = canvas.getContext("2d");
+const p1Disp = document.getElementById("p1");
+const p2Disp = document.getElementById("p2");
+const hDisp = document.getElementById("hora");
+const tDisp = document.getElementById("tempo");
+const winScreen = document.getElementById("win-screen");
+const winnerTxt = document.getElementById("winner-text");
+
+canvas.width = window.innerWidth;
+canvas.height = window.innerHeight;
+
+let gameSecs = Math.floor(Math.random() * (300 - 60 + 1)) + 60;
+let s1 = 0, s2 = 0, turno = 1, gameOver = false;
+let ball = { x: canvas.width/2, y: canvas.height - 130, r: 38, vx: 0, vy: 0, active: false };
+let power = 0, charging = false;
+const hoop = { x: canvas.width/2 - 80, y: 230, w: 160 };
+let fireworks = [];
+
+let audioCtx = null;
+function initAudio() { if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)(); }
+function playSound(f, d, t, vol=0.15) {
+    if (!audioCtx) return;
+    const o = audioCtx.createOscillator();
+    const g = audioCtx.createGain();
+    o.type = t; o.frequency.value = f;
+    g.gain.setValueAtTime(vol, audioCtx.currentTime);
+    g.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + d);
+    o.connect(g); g.connect(audioCtx.destination);
+    o.start(); o.stop(audioCtx.currentTime + d);
+}
+
+function createFirework() {
+    const x = Math.random() * canvas.width;
+    const y = Math.random() * (canvas.height/2);
+    const color = `hsl(${Math.random() * 360}, 100%, 60%)`;
+    for(let i=0; i<30; i++) {
+        fireworks.push({ x, y, vx: (Math.random()-0.5)*15, vy: (Math.random()-0.5)*15, life: 50, color });
+    }
+    playSound(150 + Math.random()*200, 0.6, "sine", 0.3);
+}
+
+const timerInterval = setInterval(() => {
+    hDisp.innerText = new Date().toLocaleTimeString("pt-BR");
+    if(gameSecs > 0 && !gameOver) {
+        gameSecs--;
+        let m = Math.floor(gameSecs/60);
+        let s = gameSecs%60;
+        tDisp.innerText = "TEMPO: " + m + ":" + (s < 10 ? "0"+s : s);
+    } else if (!gameOver) {
+        finalizarShow();
+    }
+}, 1000);
+
+function finalizarShow() {
+    gameOver = true;
+    winScreen.style.display = "block";
+    if (s1 > s2) winnerTxt.innerText = "MACACU VENCEU!";
+    else if (s2 > s1) winnerTxt.innerText = "FRIBURGO VENCEU!";
+    else winnerTxt.innerText = "EMPATE!";
+    
+    for(let i=0; i<20; i++) {
+        setTimeout(() => playSound(50 + Math.random()*200, 2.0, "brown", 0.05), i * 100);
+    }
+    setInterval(createFirework, 500);
+}
+
+function draw() {
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.shadowBlur = 15; ctx.shadowColor = "#ff0000";
+    ctx.fillStyle = "#ff0000";
+    ctx.fillRect(hoop.x, hoop.y, hoop.w, 15);
+    
+    ctx.shadowBlur = 5; ctx.shadowColor = "#fff";
+    ctx.strokeStyle = "rgba(255,255,255,0.8)";
+    ctx.lineWidth = 2;
+    for(let i=0; i<=hoop.w; i+=20) {
+        ctx.beginPath();
+        ctx.moveTo(hoop.x + i, hoop.y + 15);
+        ctx.lineTo(hoop.x + (i*0.5) + 40, hoop.y + 110);
+        ctx.stroke();
+    }
+    ctx.shadowBlur = 0;
+
+    ctx.beginPath();
+    ctx.arc(ball.x, ball.y, ball.r, 0, Math.PI*2);
+    let g = ctx.createRadialGradient(ball.x-10, ball.y-10, 5, ball.x, ball.y, ball.r);
+    g.addColorStop(0, "#ff8c00"); g.addColorStop(1, "#9c3f00");
+    ctx.fillStyle = g; ctx.fill();
+    ctx.strokeStyle = "#000"; ctx.lineWidth = 3; ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(ball.x-ball.r, ball.y); ctx.lineTo(ball.x+ball.r, ball.y);
+    ctx.moveTo(ball.x, ball.y-ball.r); ctx.lineTo(ball.x, ball.y+ball.r);
+    ctx.stroke();
+
+    fireworks.forEach((f, i) => {
+        f.x += f.vx; f.y += f.vy; f.life--;
+        ctx.fillStyle = f.color;
+        ctx.fillRect(f.x, f.y, 4, 4);
+        if(f.life <= 0) fireworks.splice(i, 1);
+    });
+
+    if (charging) {
+        ctx.fillStyle = "#00ffff";
+        ctx.shadowBlur = 10; ctx.shadowColor = "#00ffff";
+        ctx.fillRect(0, canvas.height - 20, (power/55) * canvas.width, 20);
+        ctx.shadowBlur = 0;
+    }
+
+    if (ball.active && !gameOver) {
+        ball.y += ball.vy; ball.x += ball.vx;
+        ball.vy += 0.68;
+        if (ball.y < hoop.y + 40 && ball.y > hoop.y && ball.x > hoop.x && ball.x < hoop.x + hoop.w && ball.vy > 0) {
+            playSound(900, 0.5, "triangle", 0.2);
+            if (turno === 1) { s1 += 2; p1Disp.innerText = s1 < 10 ? "0"+s1 : s1; }
+            else { s2 += 2; p2Disp.innerText = s2 < 10 ? "0"+s2 : s2; }
+            resetBall();
+        }
+        if (ball.y > canvas.height + 50) { playSound(100, 0.2, "sawtooth"); resetBall(); }
+    }
+    requestAnimationFrame(draw);
+}
+
+function resetBall() {
+    ball.active = false; ball.vx = 0; ball.vy = 0;
+    ball.x = canvas.width/2; ball.y = canvas.height - 130;
+    turno = (turno === 1) ? 2 : 1;
+    power = 0;
+}
+
+canvas.addEventListener("touchstart", (e) => {
+    e.preventDefault();
+    initAudio();
+    if(audioCtx.state === "suspended") audioCtx.resume();
+    if(!ball.active && !gameOver) { charging = true; playSound(300, 0.05, "sine", 0.1); }
+});
+
+canvas.addEventListener("touchend", (e) => {
+    if (charging) {
+        ball.active = true;
+        ball.vy = -(power / 1.22);
+        ball.vx = (Math.random() - 0.5) * 5;
+        playSound(450, 0.15, "square", 0.2);
+    }
+    charging = false;
+});
+
+setInterval(() => { if (charging && power < 55) power += 2.8; }, 30);
+draw();
+</script>
+</body>
+</html>
